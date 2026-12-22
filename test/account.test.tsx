@@ -20,6 +20,7 @@ let sessionUser: string;
 let auth: Record<string, ReturnType<typeof vi.fn>>;
 let upload: ReturnType<typeof vi.fn>;
 const saves: unknown[] = [];
+const scrolledTo: string[] = [];
 
 beforeEach(() => {
   user = {
@@ -57,6 +58,11 @@ beforeEach(() => {
     })
   );
   vi.stubGlobal("createImageBitmap", async () => ({ width: 800, height: 600, close() {} }));
+  // jsdom has no layout to scroll
+  scrolledTo.length = 0;
+  Element.prototype.scrollIntoView = function () {
+    scrolledTo.push(this.id);
+  };
   HTMLCanvasElement.prototype.getContext = (() => ({ drawImage() {} })) as never;
   HTMLCanvasElement.prototype.toBlob = (done) => done(new Blob(["webp"], { type: "image/webp" }));
 });
@@ -228,4 +234,15 @@ test("the notice shows once for each login", () => {
   again.unmount();
   render(notice("misty"));
   expect(screen.getByText(/share one account/)).toBeTruthy();
+});
+
+test.each([
+  ["a link to the connected accounts", "#connected-accounts", null],
+  ["a failed connection", "#/account", "Already linked."],
+  ["any other visit", "", null],
+])("%s scrolls where it should once the page has its height", async (_, hash, connectError) => {
+  window.location.hash = hash;
+  await show({ connectError });
+  expect(scrolledTo).toEqual(hash ? ["connected-accounts"] : []);
+  window.location.hash = "";
 });

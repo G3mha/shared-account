@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PICTURE_TYPES, signInPicture } from "./picture.js";
 import { BIO_MAX_LENGTH, HANDLE_MAX_LENGTH, NAME_MAX_LENGTH, SOCIAL_NETWORKS, type SharedProfile, type SocialNetwork } from "./profile.js";
@@ -85,12 +85,19 @@ function Labeled({ label, hint, children }: { label: string; hint?: string; chil
 
 type SignIn = ReturnType<typeof useSignIn>;
 
-function ProfileSection({ supabase, apiUrl, ui, onProfileSaved, signIn }: SharedAccountProps & { signIn: SignIn & { user: NonNullable<SignIn["user"]> } }) {
+function ProfileSection({ supabase, apiUrl, ui, onProfileSaved, connectError, signIn }: SharedAccountProps & { signIn: SignIn & { user: NonNullable<SignIn["user"]> } }) {
   const { Button, Input, Textarea, Alert } = ui;
   const form = useSharedProfile(supabase, apiUrl, signIn.user.id, onProfileSaved);
   const fileInput = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState<SocialNetwork | null>(null);
   const addId = useId();
+
+  // Why connecting failed shows below the profile, as does what a link to #connected-accounts wants. Neither has its place
+  // on the page until the profile has its full height.
+  const settled = Boolean(form.profile || form.error);
+  useEffect(() => {
+    if (settled) document.getElementById(connectError ? "connected-accounts" : window.location.hash.slice(1))?.scrollIntoView();
+  }, [settled]);
 
   if (!form.profile) {
     return form.error ? <LoadFailed ui={ui} message={form.error} retry={form.load} /> : <Skeleton label="Loading your profile" />;
@@ -111,8 +118,8 @@ function ProfileSection({ supabase, apiUrl, ui, onProfileSaved, signIn }: Shared
       }}
     >
       <p className="text-sm text-muted-foreground">
-        Trophy Rooms and Shiny Radar share this profile. Anyone can see all of it on your trophy room. A public Shiny Radar profile
-        shows only the picture and bio.
+        Trophy Rooms and Shiny Radar share this profile. If you use Trophy Rooms, your trophy room shows all of it to anyone. If you
+        turn on a public Shiny Radar profile, that shows the picture and bio.
       </p>
 
       <div className="flex flex-wrap items-center gap-4">
