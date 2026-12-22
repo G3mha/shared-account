@@ -32,7 +32,7 @@ export function SharedAccountNotice({ userId, ui: { Button }, links }: { userId:
         <p className="font-medium">Trophy Rooms and Shiny Radar share one account</p>
         <p className="text-muted-foreground">
           Your name, picture, bio, handles and ways to sign in are the same in both, and a change in one shows in the other. A public
-          Shiny Radar profile shows your picture and bio, never your name.
+          Shiny Radar profile shows your picture and bio, never your display name.
         </p>
         <p className="flex flex-wrap gap-x-4">{links}</p>
       </div>
