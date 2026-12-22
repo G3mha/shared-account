@@ -243,6 +243,6 @@ test.each([
 ])("%s scrolls where it should once the page has its height", async (_, hash, connectError) => {
   window.location.hash = hash;
   await show({ connectError });
-  expect(scrolledTo).toEqual(hash ? ["connected-accounts"] : []);
+  await waitFor(() => expect(scrolledTo).toEqual(hash ? ["connected-accounts"] : []));
   window.location.hash = "";
 });
