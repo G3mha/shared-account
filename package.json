@@ -1,0 +1,36 @@
+{
+  "name": "shared-account",
+  "version": "1.0.0",
+  "description": "The account screen Trophy Rooms and Shiny Radar share",
+  "repository": "github:G3mha/shared-account",
+  "private": true,
+  "type": "module",
+  "exports": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "@supabase/supabase-js": "^2.112.0",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.112.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "jsdom": "^27.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.2.0"
+  }
+}
