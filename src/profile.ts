@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 // The profile a login shows in Trophy Rooms and Shiny Radar, and the API that keeps it.
 // The backend checks the same limits: src/lib/profile.ts in trophy-rooms-backend.
 
@@ -41,11 +43,19 @@ export interface ProfileChanges {
   socialLinks?: { network: SocialNetwork; handle: string }[];
 }
 
-/** Reads the signed-in person's profile, or saves `changes` and answers with the profile they make. */
-export async function requestProfile(url: string, token: string, changes?: ProfileChanges): Promise<SharedProfile> {
+/** Reads this person's profile, or saves `changes` and answers with the profile they make. */
+export async function requestProfile(
+  supabase: SupabaseClient,
+  url: string,
+  userId: string,
+  changes?: ProfileChanges
+): Promise<SharedProfile> {
+  const { data } = await supabase.auth.getSession();
+  // Another tab can have signed in as someone else
+  if (data.session?.user.id !== userId) throw new Error("Your sign-in ended. Sign in again.");
   const response = await fetch(url, {
     method: changes ? "PATCH" : "GET",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${data.session.access_token}`, "content-type": "application/json" },
     ...(changes && { body: JSON.stringify(changes) }),
   }).catch(() => null);
   const body = await response?.json().catch(() => null);

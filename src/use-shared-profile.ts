@@ -40,12 +40,7 @@ export function useSharedProfile(
   const [status, setStatus] = useState("");
 
   const request = useCallback(
-    async (changes?: ProfileChanges) => {
-      const { data } = await supabase.auth.getSession();
-      // Another tab can have signed in as someone else
-      if (data.session?.user.id !== userId) throw new Error("Your sign-in ended. Sign in again.");
-      return requestProfile(apiUrl, data.session.access_token, changes);
-    },
+    (changes?: ProfileChanges) => requestProfile(supabase, apiUrl, userId, changes),
     [supabase, apiUrl, userId]
   );
 
