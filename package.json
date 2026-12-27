@@ -1,6 +1,6 @@
 {
   "name": "shared-account",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The account screen Trophy Rooms and Shiny Radar share",
   "repository": "github:G3mha/shared-account",
   "private": true,
