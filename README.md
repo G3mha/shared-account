@@ -1,6 +1,8 @@
 # shared-account
 
-The account screen [Trophy Rooms](https://trophyrooms.org) and [Shiny Radar](https://shinyradar.org) share. Both apps use one login, and one name, picture, bio and set of handles for it. This package holds everything about that account that both websites need, so it's written once:
+The account screen [Trophy Rooms](https://trophyrooms.org) and [Shiny Radar](https://shinyradar.org) share. Both apps use one login, and one name, picture, bio and set of handles for it. This repo holds what they'd otherwise each write, as an npm package for the websites and a Swift package for the iPhone apps.
+
+The npm package has everything about that account that both websites need:
 
 - `SharedAccount`: the profile, email and password, and connected accounts
 - `SharedAccountNotice`: tells people once that the two apps share an account
@@ -8,7 +10,13 @@ The account screen [Trophy Rooms](https://trophyrooms.org) and [Shiny Radar](htt
 
 The record itself is in the Trophy Rooms backend, which serves it at `/shared-profile` and checks every rule again.
 
-## Using it
+The Swift package has the toast both iPhone apps show their messages in:
+
+- `Toaster` and `.toasts()`: one toast at a time over the page
+- `.errorToast($error)`: a screen's own error in the same toast
+- `SharedAccountNotice` and `.toastNotice { }`: the same one-time notice, floating like a toast
+
+## Using it on the web
 
 Install a release, so the version is pinned:
 
@@ -24,12 +32,22 @@ The markup uses Tailwind 4 and shadcn's color names (`muted`, `muted-foreground`
 
 Each site passes its own button, inputs, alert and heading as `ui` (see `src/ui.ts`), so the screen looks like the rest of that site.
 
+## Using it in an iPhone app
+
+Add `https://github.com/G3mha/shared-account` as a package in Xcode, from the version you want, and link `SharedAccount`. It needs iOS 26.
+
+Give it the app's colors once, at the root:
+
+```swift
+.environment(\.toastColors, ToastColors(text: …, secondaryText: …, card: …, error: …, link: …))
+```
+
 ## Releasing
 
 ```bash
-npm version minor && npm test && npm pack
+swift test && npm version minor && npm test && npm pack
 git push --follow-tags
 gh release create v1.1.0 shared-account-1.1.0.tgz
 ```
 
-Then install the new release in both sites.
+Then install the new release in both sites, and update the package in both apps. The tag is the version of both packages.
