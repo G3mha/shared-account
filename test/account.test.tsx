@@ -251,10 +251,19 @@ test("accounts connect and disconnect, and a site can add its own", async () => 
   const section = within(screen.getByRole("region", { name: "Connected accounts" }));
   for (const text of ["ash@gmail.test", "Last synced today", "Sync", "PlayStation"]) expect(section.getByText(text)).toBeTruthy();
 
-  user = { ...user, identities: [identity("email")] };
+  // It asks first, and says there why it failed
+  auth.unlinkIdentity!.mockResolvedValueOnce({ error: { message: "Try again in a moment." } });
   fireEvent.click(button("Disconnect Google"));
+  expect(auth.unlinkIdentity).not.toHaveBeenCalled();
+  const dialog = within(screen.getByRole("dialog", { name: "Disconnect Google?" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
+  expect((await dialog.findByRole("alert")).textContent).toBe("Try again in a moment.");
+
+  user = { ...user, identities: [identity("email")] };
+  fireEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
   await screen.findByText("Google disconnected.");
-  expect(auth.unlinkIdentity).toHaveBeenCalledWith(expect.objectContaining({ provider: "google" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(auth.unlinkIdentity).toHaveBeenLastCalledWith(expect.objectContaining({ provider: "google" }));
 
   auth.linkIdentity!.mockResolvedValueOnce({ error: { message: "Manual linking is disabled" } });
   fireEvent.click(button("Connect Discord"));

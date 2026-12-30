@@ -50,11 +50,13 @@ function LoadFailed({ ui: { Alert, Button }, message, retry }: { ui: AccountUI; 
   );
 }
 
-/** One account in the Connected accounts list: its mark, name, details and buttons */
+/** One row of an account list: its mark, name, details and buttons */
 export function AccountRow({ logo, label, detail, children }: { logo: ReactNode; label: string; detail?: ReactNode; children: ReactNode }) {
   return (
     <li className={rowClass}>
-      <span className="flex size-8 shrink-0 items-center justify-center">{logo}</span>
+      <span aria-hidden className="flex size-8 shrink-0 items-center justify-center">
+        {logo}
+      </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="text-sm font-medium">{label}</span>
         {detail}
@@ -163,6 +165,35 @@ function ActionDialog({
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** What the X at the end of a row opens: an X can't say what it's about to undo. `onConfirm` answers with why it failed, or null. */
+export function RemoveDialog({
+  ui,
+  onConfirm,
+  onClose,
+  children,
+  ...props
+}: {
+  ui: AccountUI;
+  title: string;
+  action: string;
+  kind?: "primary" | "destructive";
+  onConfirm: () => Promise<string | null>;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  const task = useTask();
+  const confirm = async () => {
+    const failed = await onConfirm();
+    if (!failed) onClose();
+    return failed;
+  };
+  return (
+    <ActionDialog ui={ui} kind="destructive" task={task} onAction={() => task.run(confirm)} onClose={onClose} {...props}>
+      {children && <p className="text-sm text-muted-foreground">{children}</p>}
+    </ActionDialog>
   );
 }
 
@@ -500,34 +531,35 @@ function SignInRows({ ui, signIn, user }: { ui: AccountUI; signIn: SignIn; user:
 }
 
 function ConnectedRows({ ui, signIn, user, connectError, onConnect, connected, children }: SharedAccountProps & { signIn: SignIn; user: NonNullable<SignIn["user"]> }) {
-  const { Button, Alert } = ui;
-  const [busy, setBusy] = useState<ProviderId | null>(null);
+  const { Alert } = ui;
+  const [connecting, setConnecting] = useState<ProviderId | null>(null);
+  const [removing, setRemoving] = useState<(typeof PROVIDERS)[number] | null>(null);
   const [error, setError] = useState(connectError ?? null);
   const [status, setStatus] = useState("");
   const identities = user.identities ?? [];
   // Supabase refuses to remove the last way to sign in
   const onlySignIn = identities.length < 2;
 
-  const run = async (id: ProviderId, task: () => Promise<string | null>, done: string) => {
-    setBusy(id);
+  const connect = async (id: ProviderId) => {
+    onConnect?.();
+    setConnecting(id);
     setError(null);
     setStatus("");
-    const failed = await task();
-    setBusy(null);
-    if (failed) setError(failed);
-    else setStatus(done);
+    setError(await signIn.connect(id));
+    setConnecting(null);
   };
 
   return (
     <>
       <ul className={listClass}>
-        {PROVIDERS.map(({ id, label, Logo, color }) => {
+        {PROVIDERS.map((provider) => {
+          const { id, label, Logo, color } = provider;
           const identity = identities.find((one) => one.provider === id);
           // Steam shares no email, so its row shows the Steam name instead
           const known = identity?.identity_data;
           const who: unknown = known?.email ?? known?.preferred_username ?? known?.name;
           const extra = identity && connected?.(id);
-          const reasonId = `${id}-only`;
+          const reasonId = identity && onlySignIn ? `${id}-only` : undefined;
           return (
             <AccountRow
               key={id}
@@ -537,42 +569,25 @@ function ConnectedRows({ ui, signIn, user, connectError, onConnect, connected, c
                 <>
                   {typeof who === "string" && <span className="text-sm break-all text-muted-foreground">{who}</span>}
                   {extra?.detail}
+                  {reasonId && (
+                    <span id={reasonId} className={noteClass}>
+                      Add another way to sign in before you disconnect this
+                    </span>
+                  )}
                 </>
               }
             >
               {extra?.action}
-              {identity ? (
-                <Button
-                  type="button"
-                  kind="secondary"
-                  busy={busy === id}
-                  disabled={onlySignIn || busy !== null}
-                  aria-label={`Disconnect ${label}`}
-                  aria-describedby={onlySignIn ? reasonId : undefined}
-                  onClick={() => run(id, () => signIn.disconnect(id), `${label} disconnected.`)}
-                >
-                  Disconnect
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  kind="secondary"
-                  busy={busy === id}
-                  disabled={busy !== null}
-                  aria-label={`Connect ${label}`}
-                  onClick={() => {
-                    onConnect?.();
-                    run(id, () => signIn.connect(id), "");
-                  }}
-                >
-                  Connect
-                </Button>
-              )}
-              {identity && onlySignIn && (
-                <p id={reasonId} className={`basis-full ${noteClass}`}>
-                  Add another way to sign in first
-                </p>
-              )}
+              {/* One button for both, so it keeps the focus when an account connects or disconnects */}
+              <IconButton
+                ui={ui}
+                icon={identity ? "remove" : "connect"}
+                label={`${identity ? "Disconnect" : "Connect"} ${label}`}
+                busy={connecting === id}
+                disabled={connecting !== null || reasonId !== undefined}
+                aria-describedby={reasonId}
+                onClick={() => (identity ? setRemoving(provider) : connect(id))}
+              />
             </AccountRow>
           );
         })}
@@ -582,6 +597,22 @@ function ConnectedRows({ ui, signIn, user, connectError, onConnect, connected, c
       <p role="status" className="text-sm text-muted-foreground">
         {status}
       </p>
+      {removing && (
+        <RemoveDialog
+          ui={ui}
+          title={`Disconnect ${removing.label}?`}
+          action="Disconnect"
+          onClose={() => setRemoving(null)}
+          onConfirm={async () => {
+            setError(null);
+            const failed = await signIn.disconnect(removing.id);
+            setStatus(failed ? "" : `${removing.label} disconnected.`);
+            return failed;
+          }}
+        >
+          You won’t be able to sign in to Trophy Rooms or Shiny Radar with {removing.label} until you connect it again.
+        </RemoveDialog>
+      )}
     </>
   );
 }
