@@ -7,6 +7,9 @@ import type { ProviderId } from "./providers.js";
 /** The project's minimum, in Supabase's Auth settings */
 export const MIN_PASSWORD_LENGTH = 8;
 
+/** Also from there: how long an emailed code is */
+export const CODE_LENGTH = 6;
+
 /** How the person signs in, and changing it. Each action answers with why it failed, or null. */
 export function useSignIn(supabase: SupabaseClient, redirectTo: string) {
   // From the server, not the session, so accounts and a pending email change

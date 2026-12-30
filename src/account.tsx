@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PICTURE_TYPES, signInPicture } from "./picture.js";
 import { BIO_MAX_LENGTH, HANDLE_MAX_LENGTH, NAME_MAX_LENGTH, SOCIAL_NETWORKS, type SharedProfile, type SocialNetwork } from "./profile.js";
 import { PROVIDERS, type ProviderId } from "./providers.js";
 import type { AccountIcon, AccountUI } from "./ui.js";
 import { useSharedProfile } from "./use-shared-profile.js";
-import { MIN_PASSWORD_LENGTH, useSignIn } from "./use-sign-in.js";
+import { CODE_LENGTH, MIN_PASSWORD_LENGTH, useSignIn } from "./use-sign-in.js";
 
 export interface SharedAccountProps {
   supabase: SupabaseClient;
@@ -90,6 +90,79 @@ function IconButton({ ui: { Button, icons }, icon, label, ...props }: { ui: Acco
     <Button type="button" kind="icon" aria-label={label} title={label} {...props}>
       <Icon />
     </Button>
+  );
+}
+
+/** One call at a time: `busy` while it runs, then why it failed */
+function useTask() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (task: () => Promise<string | null>) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setError(await task());
+    setBusy(false);
+  };
+  return { busy, error, run };
+}
+
+/** A dialog with one thing to do: what it needs to know, why it failed, then the button. Whoever renders it closes it. */
+function ActionDialog({
+  ui: { Dialog, Button, Alert },
+  title,
+  action,
+  kind = "primary",
+  ready = true,
+  task: { busy, error },
+  aside,
+  onAction,
+  onClose,
+  children,
+}: {
+  ui: AccountUI;
+  title: string;
+  action: string;
+  kind?: "primary" | "destructive";
+  ready?: boolean;
+  task: ReturnType<typeof useTask>;
+  aside?: ReactNode;
+  onAction: () => void;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  // A field that takes the focus as it appears hides from the dialog what had it before, so give it back here
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+      setTimeout(() => isOpen.current || opener?.focus());
+    };
+  }, [opener]);
+
+  return (
+    <Dialog title={title} onClose={() => !busy && onClose()}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onAction();
+        }}
+      >
+        {children}
+        {error && <Alert>{error}</Alert>}
+        <div className="flex flex-wrap items-center gap-2">
+          {aside}
+          <span className="ml-auto">
+            <Button type="submit" kind={kind} busy={busy} disabled={busy || !ready}>
+              {action}
+            </Button>
+          </span>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -245,169 +318,183 @@ function ProfileSection({ supabase, apiUrl, ui, onProfileSaved, connectError, si
   );
 }
 
-function SignInRows({ ui, signIn, user }: { ui: AccountUI; signIn: SignIn; user: NonNullable<SignIn["user"]> }) {
-  const { Button, Input, Alert } = ui;
-  const [editing, setEditing] = useState<"email" | "password" | "code" | null>(null);
+interface SignInDialogProps {
+  ui: AccountUI;
+  signIn: SignIn;
+  email: string | undefined;
+  onClose: () => void;
+}
+
+function EmailDialog({ ui, signIn, email: current, onClose }: SignInDialogProps) {
+  const { Input } = ui;
+  const task = useTask();
   const [email, setEmail] = useState("");
+  const save = async () => {
+    const failed = await signIn.changeEmail(email.trim());
+    if (!failed) onClose();
+    return failed;
+  };
+  return (
+    <ActionDialog ui={ui} title={current ? "Change email" : "Add email"} action="Save email" ready={email.trim() !== ""} task={task} onAction={() => task.run(save)} onClose={onClose}>
+      <Labeled
+        label={current ? "New email" : "Email address"}
+        hint={current ? "Nothing changes until you open the links we send to both addresses" : "Nothing changes until you open the link we send to this address"}
+      >
+        {(id, hintId) => (
+          <Input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" aria-describedby={hintId} autoFocus required />
+        )}
+      </Labeled>
+    </ActionDialog>
+  );
+}
+
+function PasswordDialog({ ui, signIn, email, onSaved, onClose }: SignInDialogProps & { onSaved: () => void }) {
+  const { Button, Input, icons } = ui;
+  const task = useTask();
   const [password, setPassword] = useState("");
-  const [confirmation, setConfirmation] = useState("");
+  const [shown, setShown] = useState(false);
+  // Supabase wants the code it emails once the sign-in is over a day old
+  const [asksCode, setAsksCode] = useState(false);
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState("");
+  const [resent, setResent] = useState(false);
 
-  const open = (next: typeof editing) => {
-    setEditing(next);
-    setEmail("");
-    setPassword("");
-    setConfirmation("");
-    setCode("");
-    setError(null);
-    setStatus("");
-  };
-  const finish = (message: string) => {
-    open(null);
-    setStatus(message);
-  };
-  const run = async (task: () => Promise<void>) => {
-    setBusy(true);
-    setError(null);
-    setStatus("");
-    await task();
-    setBusy(false);
-  };
-
-  const saveEmail = () =>
-    run(async () => {
-      const failed = await signIn.changeEmail(email.trim());
-      if (failed) setError(failed);
-      else finish(user.email ? "Check both inboxes to confirm the change." : "Check your inbox to confirm it.");
-    });
-  const savePassword = () =>
-    run(async () => {
-      if (editing === "password" && password !== confirmation) return setError("Passwords don’t match.");
-      const { error: failed, needsCode } = await signIn.changePassword(password, code || undefined);
-      if (failed) setError(failed);
-      else if (needsCode) setEditing("code");
-      else finish("Password saved.");
+  const save = (typed = code) =>
+    task.run(async () => {
+      setResent(false);
+      const { error, needsCode } = await signIn.changePassword(password, typed || undefined);
+      if (needsCode) setAsksCode(true);
+      else if (error) setCode("");
+      else onSaved();
+      return error;
     });
   const resend = () =>
-    run(async () => {
+    task.run(async () => {
+      setResent(false);
       const failed = await signIn.resendCode();
-      if (failed) setError(failed);
-      else setStatus("New code sent.");
+      setResent(!failed);
+      return failed;
     });
 
-  const submit = (task: () => void) => (event: FormEvent) => {
-    event.preventDefault();
-    task();
-  };
-  const formClass = "flex basis-full flex-col gap-4";
-  const cancel = (
-    <Button type="button" kind="quiet" disabled={busy} onClick={() => open(null)}>
-      Cancel
-    </Button>
+  if (asksCode) {
+    return (
+      <ActionDialog
+        ui={ui}
+        title="Confirm it’s you"
+        action="Save password"
+        ready={code.length === CODE_LENGTH}
+        task={task}
+        aside={
+          <Button type="button" kind="secondary" disabled={task.busy} onClick={resend}>
+            Resend code
+          </Button>
+        }
+        onAction={() => save()}
+        onClose={onClose}
+      >
+        <Labeled label="Code" hint={`We emailed a ${CODE_LENGTH}-digit code to ${email}`}>
+          {(id, hintId) => (
+            <Input
+              id={id}
+              value={code}
+              onChange={(e) => {
+                // A pasted code can have a space in it
+                const next = e.target.value.replace(/\D/g, "").slice(0, CODE_LENGTH);
+                setCode(next);
+                if (next.length === CODE_LENGTH) save(next);
+              }}
+              className="text-center tracking-[0.4em] tabular-nums"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              aria-describedby={hintId}
+              autoFocus
+              required
+            />
+          )}
+        </Labeled>
+        <p role="status" className="text-sm text-muted-foreground empty:-mt-4">
+          {resent && "New code sent."}
+        </p>
+      </ActionDialog>
+    );
+  }
+
+  const Eye = icons[shown ? "hide" : "show"];
+  return (
+    <ActionDialog ui={ui} title="Change password" action="Save password" ready={password !== ""} task={task} onAction={() => save()} onClose={onClose}>
+      <Labeled label="New password" hint={`At least ${MIN_PASSWORD_LENGTH} characters`}>
+        {(id, hintId) => (
+          <div className="relative">
+            <Input
+              id={id}
+              type={shown ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="pr-11"
+              autoComplete="new-password"
+              minLength={MIN_PASSWORD_LENGTH}
+              aria-describedby={hintId}
+              autoFocus
+              required
+            />
+            <button
+              type="button"
+              aria-label={shown ? "Hide password" : "Show password"}
+              onClick={() => setShown(!shown)}
+              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring"
+            >
+              <Eye className="size-4" />
+            </button>
+          </div>
+        )}
+      </Labeled>
+    </ActionDialog>
   );
+}
+
+function SignInRows({ ui, signIn, user }: { ui: AccountUI; signIn: SignIn; user: NonNullable<SignIn["user"]> }) {
+  const [editing, setEditing] = useState<"email" | "password" | null>(null);
+  const [saved, setSaved] = useState(false);
+  const { email: EmailIcon, password: PasswordIcon } = ui.icons;
+  const open = (next: typeof editing) => {
+    setSaved(false);
+    setEditing(next);
+  };
+  const dialog = { ui, signIn, email: user.email, onClose: () => setEditing(null) };
+  const pending =
+    user.new_email &&
+    (user.email
+      ? `Switching to ${user.new_email} once you open the links sent to both addresses.`
+      : `Adding ${user.new_email} once you open the link we sent there.`);
 
   return (
     <>
       <ul className={listClass}>
-        <li className={rowClass}>
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="text-sm font-medium">Email</span>
-            <span className="text-sm break-all text-muted-foreground">{user.email || "None"}</span>
-            {user.new_email && (
-              <span className={`${noteClass} wrap-anywhere`}>
-                {user.email
-                  ? `Switching to ${user.new_email} once you open the links sent to both addresses`
-                  : `Adding ${user.new_email} once you open the link we sent there`}
-              </span>
-            )}
-          </div>
-          {editing !== "email" && (
-            <Button type="button" kind="secondary" aria-label={user.email ? "Change email" : undefined} onClick={() => open("email")}>
-              {user.email ? "Change" : "Add email"}
-            </Button>
-          )}
-          {editing === "email" && (
-            <form className={formClass} onSubmit={submit(saveEmail)}>
-              <Labeled
-                label={user.email ? "New email" : "Email address"}
-                hint={
-                  user.email
-                    ? "Nothing changes until you open the links we send to both addresses"
-                    : "Nothing changes until you open the link we send to this address"
-                }
-              >
-                {(id, hintId) => (
-                  <Input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" aria-describedby={hintId} autoFocus required disabled={busy} />
-                )}
-              </Labeled>
-              {error && <Alert>{error}</Alert>}
-              <div className="flex gap-2">
-                <Button type="submit" kind="primary" busy={busy} disabled={busy || !email.trim()}>
-                  Save email
-                </Button>
-                {cancel}
-              </div>
-            </form>
-          )}
-        </li>
-
+        <AccountRow
+          logo={<EmailIcon className="size-5" />}
+          label="Email"
+          detail={<span className="text-sm break-all text-muted-foreground">{user.email || "None"}</span>}
+        >
+          <IconButton ui={ui} icon={user.email ? "edit" : "add"} label={user.email ? "Change email" : "Add email"} onClick={() => open("email")} />
+        </AccountRow>
         {user.email && (
-          <li className={rowClass}>
-            <span className="min-w-0 flex-1 text-sm font-medium">Password</span>
-            {editing !== "password" && editing !== "code" && (
-              <Button type="button" kind="secondary" aria-label="Change password" onClick={() => open("password")}>
-                Change
-              </Button>
-            )}
-            {editing === "password" && (
-              <form className={formClass} onSubmit={submit(savePassword)}>
-                <Labeled label="New password" hint={`At least ${MIN_PASSWORD_LENGTH} characters`}>
-                  {(id, hintId) => (
-                    <Input id={id} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={MIN_PASSWORD_LENGTH} aria-describedby={hintId} autoFocus required disabled={busy} />
-                  )}
-                </Labeled>
-                <Labeled label="Confirm new password">
-                  {(id) => (
-                    <Input id={id} type="password" value={confirmation} onChange={(e) => setConfirmation(e.target.value)} autoComplete="new-password" minLength={MIN_PASSWORD_LENGTH} required disabled={busy} />
-                  )}
-                </Labeled>
-                {error && <Alert>{error}</Alert>}
-                <div className="flex gap-2">
-                  <Button type="submit" kind="primary" busy={busy} disabled={busy || !password || !confirmation}>
-                    Save password
-                  </Button>
-                  {cancel}
-                </div>
-              </form>
-            )}
-            {editing === "code" && (
-              <form className={formClass} onSubmit={submit(savePassword)}>
-                <Labeled label="Code" hint={`We emailed a 6-digit code to ${user.email} to confirm it’s you`}>
-                  {(id, hintId) => (
-                    <Input id={id} value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} aria-describedby={hintId} autoFocus required disabled={busy} />
-                  )}
-                </Labeled>
-                {error && <Alert>{error}</Alert>}
-                <div className="flex flex-wrap gap-2">
-                  <Button type="submit" kind="primary" busy={busy} disabled={busy || code.length < 6}>
-                    Save password
-                  </Button>
-                  <Button type="button" kind="quiet" disabled={busy} onClick={resend}>
-                    Resend code
-                  </Button>
-                  {cancel}
-                </div>
-              </form>
-            )}
-          </li>
+          <AccountRow logo={<PasswordIcon className="size-5" />} label="Password">
+            <IconButton ui={ui} icon="edit" label="Change password" onClick={() => open("password")} />
+          </AccountRow>
         )}
       </ul>
-      <p role="status" className="text-sm text-muted-foreground">
-        {status}
+      <p role="status" className="text-sm wrap-anywhere text-muted-foreground">
+        {[saved && "Password saved.", pending].filter(Boolean).join(" ")}
       </p>
+      {editing === "email" && <EmailDialog {...dialog} />}
+      {editing === "password" && (
+        <PasswordDialog
+          {...dialog}
+          onSaved={() => {
+            setEditing(null);
+            setSaved(true);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -520,7 +607,7 @@ export function SharedAccount(props: SharedAccountProps) {
         <ProfileSection {...props} signIn={{ ...signIn, user }} />
       </section>
       <section aria-labelledby="sign-in-heading">
-        <Heading id="sign-in-heading">Sign-in</Heading>
+        <Heading id="sign-in-heading">Email and password</Heading>
         <SignInRows ui={ui} signIn={signIn} user={user} />
       </section>
       <section id="connected-accounts" aria-labelledby="connected-heading" className="scroll-mt-20">

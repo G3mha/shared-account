@@ -44,7 +44,10 @@ beforeEach(() => {
   auth = {
     getUser: vi.fn(async () => ({ data: { user }, error: null })),
     getSession: vi.fn(async () => ({ data: { session: { access_token: "token", user: { id: sessionUser } } } })),
-    updateUser: vi.fn(async () => ({ error: null })),
+    updateUser: vi.fn(async ({ email }: { email?: string }) => {
+      if (email) user = { ...user, new_email: email };
+      return { error: null };
+    }),
     reauthenticate: vi.fn(async () => ({ error: null })),
     linkIdentity: vi.fn(async () => ({ error: null })),
     unlinkIdentity: vi.fn(async () => ({ error: null })),
@@ -183,28 +186,57 @@ test("a Steam-only login has no email or password to change, and can add an emai
   fireEvent.click(button("Add email"));
   type("Email address", " ash@example.test ");
   fireEvent.click(button("Save email"));
-  await screen.findByText("Check your inbox to confirm it.");
+  await screen.findByText("Adding ash@example.test once you open the link we sent there.");
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(auth.updateUser).toHaveBeenCalledWith({ email: "ash@example.test" }, { emailRedirectTo: "https://site.test/account" });
 });
 
-test("a password change asks for a code when Supabase wants one", async () => {
+test("an email that can't be used says why and stays open", async () => {
+  await show();
+  button("Change email").focus();
+  fireEvent.click(button("Change email"));
+  expect(document.activeElement).toBe(field("New email"));
+  auth.updateUser!.mockResolvedValueOnce({ error: { message: "Already in use." } });
+  type("New email", "misty@example.test");
+  fireEvent.click(button("Save email"));
+  expect((await screen.findByRole("alert")).textContent).toBe("Already in use.");
+  expect(field("New email").value).toBe("misty@example.test");
+  fireEvent.click(button("Close"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(button("Change email")));
+});
+
+test("a password can be shown while it's typed", async () => {
   await show();
   fireEvent.click(button("Change password"));
-  type("New password", "correct horse");
-  type("Confirm new password", "wrong horse");
-  fireEvent.click(button("Save password"));
-  expect((await screen.findByRole("alert")).textContent).toBe("Passwords don’t match.");
-  expect(auth.updateUser).not.toHaveBeenCalled();
+  expect(field("New password").type).toBe("password");
+  fireEvent.click(button("Show password"));
+  expect(field("New password").type).toBe("text");
+  fireEvent.click(button("Hide password"));
+  expect(field("New password").type).toBe("password");
+});
 
+test("a password change asks for a code when Supabase wants one, and sends it once it's typed", async () => {
+  await show();
+  fireEvent.click(button("Change password"));
   auth.updateUser!.mockResolvedValueOnce({ error: { code: "reauthentication_needed", message: "" } });
-  type("Confirm new password", "correct horse");
+  type("New password", "correct horse");
   fireEvent.click(button("Save password"));
-  await screen.findByLabelText("Code");
+  await screen.findByRole("dialog", { name: "Confirm it’s you" });
   expect(auth.reauthenticate).toHaveBeenCalledTimes(1);
-  type("Code", "123456");
-  fireEvent.click(button("Save password"));
+
+  auth.updateUser!.mockResolvedValueOnce({ error: { code: "reauthentication_not_valid", message: "Nonce has expired or is invalid" } });
+  type("Code", "654321");
+  expect((await screen.findByRole("alert")).textContent).toBe("That code is wrong or expired. Try again, or resend it.");
+  expect(field("Code").value).toBe("");
+  fireEvent.click(button("Resend code"));
+  await screen.findByText("New code sent.");
+
+  type("Code", "123 456");
   await screen.findByText("Password saved.");
   expect(auth.updateUser).toHaveBeenLastCalledWith({ password: "correct horse", nonce: "123456" });
+  expect(auth.updateUser).toHaveBeenCalledTimes(3);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("accounts connect and disconnect, and a site can add its own", async () => {
