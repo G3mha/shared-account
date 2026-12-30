@@ -21,7 +21,7 @@ The Swift package has the toast both iPhone apps show their messages in:
 Install a release, so the version is pinned:
 
 ```bash
-npm install https://github.com/G3mha/shared-account/releases/download/v1.0.0/shared-account-1.0.0.tgz
+npm install https://github.com/G3mha/shared-account/releases/download/v1.2.0/shared-account-1.2.0.tgz
 ```
 
 The markup uses Tailwind 4 and shadcn's color names (`muted`, `muted-foreground`, `border`, `background`, `foreground`, `ring`). Tell Tailwind to read it, with the path from your CSS file:
@@ -30,7 +30,7 @@ The markup uses Tailwind 4 and shadcn's color names (`muted`, `muted-foreground`
 @source "../node_modules/shared-account/dist";
 ```
 
-Each site passes its own button, inputs, alert and heading as `ui` (see `src/ui.ts`), so the screen looks like the rest of that site.
+Each site passes its own button, icons, inputs, alert, heading and dialog as `ui` (see `src/ui.ts`), so the screen looks like the rest of that site.
 
 ## Using it in an iPhone app
 
@@ -47,7 +47,7 @@ Give it the app's colors once, at the root:
 ```bash
 swift test && npm version minor && npm test && npm pack
 git push --follow-tags
-gh release create v1.1.0 shared-account-1.1.0.tgz
+gh release create v1.2.0 shared-account-1.2.0.tgz
 ```
 
 Then install the new release in both sites, and update the package in both apps. The tag is the version of both packages.
