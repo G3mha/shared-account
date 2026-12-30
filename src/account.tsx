@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PICTURE_TYPES, signInPicture } from "./picture.js";
 import { BIO_MAX_LENGTH, HANDLE_MAX_LENGTH, NAME_MAX_LENGTH, SOCIAL_NETWORKS, type SharedProfile, type SocialNetwork } from "./profile.js";
 import { PROVIDERS, type ProviderId } from "./providers.js";
-import type { AccountUI } from "./ui.js";
+import type { AccountIcon, AccountUI } from "./ui.js";
 import { useSharedProfile } from "./use-shared-profile.js";
 import { MIN_PASSWORD_LENGTH, useSignIn } from "./use-sign-in.js";
 
@@ -80,6 +80,16 @@ function Labeled({ label, hint, children }: { label: string; hint?: string; chil
         </span>
       )}
     </div>
+  );
+}
+
+/** `label` names the icon for screen readers, and in its tooltip */
+function IconButton({ ui: { Button, icons }, icon, label, ...props }: { ui: AccountUI; icon: AccountIcon; label: string } & Omit<ComponentProps<AccountUI["Button"]>, "kind">) {
+  const Icon = icons[icon];
+  return (
+    <Button type="button" kind="icon" aria-label={label} title={label} {...props}>
+      <Icon />
+    </Button>
   );
 }
 
@@ -176,7 +186,7 @@ function ProfileSection({ supabase, apiUrl, ui, onProfileSaved, connectError, si
         {shown.map(({ network, label, placeholder }) => (
           <Labeled key={network} label={label}>
             {(id) => (
-              <div className="flex gap-2">
+              <div className="flex items-center gap-3">
                 <Input
                   id={id}
                   value={form.handles[network] ?? ""}
@@ -189,9 +199,7 @@ function ProfileSection({ supabase, apiUrl, ui, onProfileSaved, connectError, si
                   // Straight to the field that was just added
                   autoFocus={adding === network}
                 />
-                <Button type="button" kind="quiet" aria-label={`Remove ${label}`} onClick={() => form.removeHandle(network)}>
-                  Remove
-                </Button>
+                <IconButton ui={ui} icon="remove" label={`Remove ${label}`} onClick={() => form.removeHandle(network)} />
               </div>
             )}
           </Labeled>

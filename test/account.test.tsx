@@ -4,12 +4,20 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SharedAccount, SharedAccountNotice, signInPicture, type AccountUI, type SharedAccountProps, type SharedProfile } from "../src/index.js";
 
 const API = "https://api.example.test/shared-profile";
+const Icon = () => <svg />;
 const ui: AccountUI = {
   Button: ({ kind, busy, ...props }) => <button data-kind={kind} aria-busy={busy} {...props} />,
+  icons: { email: Icon, password: Icon, edit: Icon, add: Icon, connect: Icon, remove: Icon, show: Icon, hide: Icon },
   Input: (props) => <input {...props} />,
   Textarea: (props) => <textarea {...props} />,
   Alert: ({ children }) => <div role="alert">{children}</div>,
   Heading: ({ id, children }) => <h2 id={id}>{children}</h2>,
+  Dialog: ({ title, onClose, children }) => (
+    <div role="dialog" aria-label={title}>
+      {children}
+      <button aria-label="Close" onClick={onClose} />
+    </div>
+  ),
 };
 
 const identity = (provider: string, data = {}) => ({ provider, identity_data: data });
