@@ -40,6 +40,8 @@ export function useSignIn(supabase: SupabaseClient, redirectTo: string) {
     /** `needsCode` when Supabase wants an emailed code first, which it does once a sign-in is over 24 hours old. */
     async changePassword(password: string, code?: string): Promise<{ error: string | null; needsCode?: boolean }> {
       const { error } = await supabase.auth.updateUser({ password, nonce: code });
+      // Supabase's own words for a wrong code are "Nonce has expired or is invalid"
+      if (error?.code === "reauthentication_not_valid") return { error: "That code is wrong or expired. Try again, or resend it." };
       if (error?.code !== "reauthentication_needed") return { error: error?.message ?? null };
       const { error: sendError } = await supabase.auth.reauthenticate();
       return { error: sendError?.message ?? null, needsCode: !sendError };
